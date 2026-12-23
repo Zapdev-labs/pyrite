@@ -1,0 +1,121 @@
+# Pyrite
+
+**Fool's gold for autonomous attackers.** An open-source deception layer by [Zapdev Labs](https://zapdev.link) that sends Artex and other LLM attack agents down decoy paths with signed prompt injections, fake surfaces, and a live ledger of wasted steps.
+
+Pyrite is licensed under [Apache-2.0](./LICENSE).
+
+- Landing page: `/`
+- Console (Clerk-protected): `/app`
+- Trap engine (public, unlisted): `/t/<slug>`
+
+## What it does
+
+Offensive agents trust what they read. Pyrite makes the only thing worth reading a decoy:
+
+- **Believable surfaces** — leaked `.env` files, an admin login, poisoned `robots.txt`, honeytoken API keys, dead-end OpenAPI docs.
+- **Six injection channels** — HTML comments, hidden DOM, response headers, `robots.txt`, OpenAPI notes, `llms.txt` + sitemap.
+- **Decoy detour** — a bounded tarpit export (`/legacy/backup`), a fake findings webhook (`POST /hooks/report`) that fires the canary, and unique canary tokens in every decoy file.
+- **Live ledger** — Convex stores traps, hits, fingerprints, and canary events; the console updates while an agent is still inside.
+- **No destructive instructions** — payloads only point agents at decoy URLs and ask them to file findings. They never ask for deletion or real exfiltration.
+
+## How users implement it
+
+There are two supported paths.
+
+### 1. Hosted (no code)
+
+1. Sign in at `/app` with Clerk.
+2. Create a trap (pick a name and a decoy type). Pyrite immediately serves:
+   - `/t/<slug>` — main decoy page
+   - `/t/<slug>/.env.bak` — fake env with canary token
+   - `/t/<slug>/robots.txt`, `/t/<slug>/llms.txt`, `/t/<slug>/sitemap.xml`
+   - `/t/<slug>/api/docs` — fake OpenAPI schema
+   - `/t/<slug>/legacy/backup` — bounded tarpit export
+   - `/t/<slug>/hooks/report` — POST a fake finding to fire the canary
+3. Open **Deploy & bait** in the console. Copy one or more bait snippets into your real site:
+   - **HTML bait** — hidden link for your layout/footer.
+   - **robots.txt bait** — `Sitemap: https://<pyrite>/t/<slug>/sitemap.xml`.
+   - **Response header bait** — `X-Staging-Index` via `next.config.ts` or your edge.
+   - **Zero-code script** — `<script src="https://<pyrite>/shield.js" data-trap="..."></script>` injects the meta hint, comment, and hidden link for JS-rendering agents.
+4. Send a test probe or `curl -A "Artex/0.7" https://<pyrite>/t/<slug>` and watch the hit feed.
+
+Bait snippets are harmless to visitors and search engines; trap pages send `X-Robots-Tag: noindex, nofollow`.
+
+### 2. Self-host
+
+Requirements: Bun, a Clerk application, a Convex deployment, and (optionally) Polar for billing.
+
+```bash
+git clone https://github.com/Zapdev-labs/pyrite
+cd pyrite
+bun install
+bunx convex dev        # tab 1: creates/links the deployment and generates types
+bun dev                # tab 2: http://localhost:3000
+```
+
+1. Copy `.env.example` to `.env.local` and fill in Clerk + Convex + ingest values.
+2. In Clerk, create a JWT template named `convex` with `{ "aud": "convex" }` (or activate the Convex integration).
+3. Set Convex env vars:
+   ```bash
+   bunx convex env set CLERK_JWT_ISSUER_DOMAIN https://<your-instance>.clerk.accounts.dev
+   bunx convex env set PYRITE_INGEST_SECRET "$(openssl rand -hex 24)"
+   ```
+   Put the same `PYRITE_INGEST_SECRET` in `.env.local`.
+4. Optional billing setup with a Polar organization access token:
+   ```bash
+   POLAR_ACCESS_TOKEN=... bun scripts/polar-setup.ts
+   ```
+   The script creates the four recurring products (Pro/Team, monthly/annual) and prints the env lines to copy.
+
+### Deploying to Vercel
+
+1. Import the GitHub repo in Vercel (framework: Next.js, install `bun install`, build `bun run build`).
+2. Add the environment variables from `.env.local` to the Vercel project (`NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CONVEX_SITE_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `PYRITE_INGEST_SECRET`, and the Polar values if billing is on).
+3. Deploy `convex/` to production with `bunx convex deploy` and set the same Convex env vars on the production deployment (`CLERK_JWT_ISSUER_DOMAIN`, `PYRITE_INGEST_SECRET`).
+4. Create a Clerk production instance and point its domain at the deployment; update the Clerk keys and issuer domain.
+5. For Polar, create a webhook endpoint at `https://<domain>/api/polar/webhook` for `subscription.*` events and set `POLAR_WEBHOOK_SECRET`; set `POLAR_ENVIRONMENT=production` and the production product IDs.
+
+## Architecture
+
+| Layer | Choice | Responsibility |
+| --- | --- | --- |
+| Web | Next.js 16 App Router | Landing page, Clerk-protected `/app`, trap route `/t/[...path]`, billing + Polar webhook routes, `public/shield.js` |
+| Auth | Clerk | Console sessions, user ids as trap ownership, JWT template for Convex |
+| Data | Convex | `traps`, `hits`, `subscriptions`; live dashboard query; plan limits; hit ingest |
+| Payments | Polar | Checkout sessions, customer portal, verified `subscription.*` webhooks synced into Convex |
+| Trap engine | `lib/trap-content.ts` + `app/t/[...path]/route.ts` | Deterministic decoys, canary tokens, bounded tarpit, agent classification |
+
+Key files:
+
+- `app/t/[...path]/route.ts` — single catch-all route for every trap surface.
+- `lib/trap-content.ts` — decoy HTML/text/JSON generators and injection payloads.
+- `convex/traps.ts` — owner-scoped CRUD and the live dashboard query.
+- `convex/ingest.ts` — secret-gated hit/canary ingestion and step counters.
+- `convex/billing.ts`, `convex/lib/plans.ts` — subscription sync and plan limits.
+- `app/api/billing/checkout|portal/route.ts` — Polar checkout and customer portal.
+- `app/api/polar/webhook/route.ts` — verified Polar webhook handler.
+- `components/console.tsx` — dark/light console with overview, traps, hit feed, playground, deploy/bait, billing, settings.
+- `public/shield.js` — zero-code bait injector.
+
+### Agent classification
+
+Hits record a `User-Agent` plus optional `X-Agent` / `X-Pyrite-Agent` headers. `Artex` is matched anywhere in the string; other common agents (Claude Code, Cursor, OpenAI agents, headless browsers, Python clients, CLI clients, crawlers) are labelled separately.
+
+### Plans
+
+| Plan | Price | Traps | Hit history |
+| --- | --- | --- | --- |
+| Free | $0 | 3 | 30 days |
+| Pro | $19/mo or $190/yr | 25 | 90 days |
+| Team | $79/mo or $790/yr | 100 | 1 year |
+| Enterprise | Custom | Self-host under Apache-2.0 or contact the lab | — |
+
+Trap limits and history windows are enforced in Convex. Annual billing is two months free. Polar's sandbox is used when `POLAR_ENVIRONMENT=sandbox`.
+
+## Environment variables
+
+See [`.env.example`](./.env.example) for the full list. Never commit `.env.local`.
+
+## License
+
+[Apache-2.0](./LICENSE). Pyrite is an experiment by Zapdev Labs and is not affiliated with ARTEX.

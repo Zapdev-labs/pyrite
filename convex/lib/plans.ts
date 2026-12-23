@@ -1,0 +1,31 @@
+import type { QueryCtx } from "../_generated/server";
+
+export type PlanId = "free" | "pro" | "team";
+export type PlanStatus = "active" | "canceled" | "past_due" | "revoked";
+
+export const PLAN_LIMITS = {
+  free: { traps: 3, retentionDays: 30, label: "Free" },
+  pro: { traps: 25, retentionDays: 90, label: "Pro" },
+  team: { traps: 100, retentionDays: 365, label: "Team" },
+} as const satisfies Record<PlanId, { traps: number; retentionDays: number; label: string }>;
+
+export function isPlanId(value: string): value is PlanId {
+  return value === "free" || value === "pro" || value === "team";
+}
+
+export async function getOwnerPlan(
+  ctx: { db: QueryCtx["db"] },
+  ownerId: string,
+): Promise<PlanId> {
+  const sub = await ctx.db
+    .query("subscriptions")
+    .withIndex("by_owner", (q) => q.eq("ownerId", ownerId))
+    .unique();
+  if (!sub || sub.plan === "free") return "free";
+  const withinPeriod = !sub.currentPeriodEnd || sub.currentPeriodEnd > Date.now();
+  if (!withinPeriod) return "free";
+  if (sub.status === "active" || sub.status === "canceled" || sub.status === "past_due") {
+    return sub.plan;
+  }
+  return "free";
+}
