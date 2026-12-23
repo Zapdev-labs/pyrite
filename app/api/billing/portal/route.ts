@@ -1,6 +1,8 @@
 import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
-import { createPolar } from "@polar-sh/sdk/2026-10";
+import { api } from "@/convex/_generated/api";
+import { getConvex } from "@/lib/convex-server";
+import { getStripe } from "@/lib/stripe";
 
 export const dynamic = "force-dynamic";
 
@@ -11,23 +13,40 @@ export async function GET(request: Request) {
     return NextResponse.redirect(`${origin}/sign-in?redirect_url=${encodeURIComponent(`${origin}/app`)}`);
   }
 
-  const accessToken = process.env.POLAR_ACCESS_TOKEN;
-  if (!accessToken) {
+  const stripe = getStripe();
+  if (!stripe) {
     return NextResponse.redirect(`${origin}/app?billing=unconfigured`);
   }
 
+  const convex = getConvex();
+  const ingestSecret = process.env.PYRITE_INGEST_SECRET;
+  if (!convex || !ingestSecret) {
+    return NextResponse.redirect(`${origin}/app?billing=unconfigured`);
+  }
+
+  let customerId: string | null = null;
   try {
-    const polar = createPolar({
-      accessToken,
-      environment: process.env.POLAR_ENVIRONMENT === "production" ? "production" : "sandbox",
+    customerId = await convex.query(api.billing.getProviderCustomer, {
+      secret: ingestSecret,
+      ownerId: userId,
+      provider: "stripe",
     });
-    const session = await polar.customerSessions.create({
-      external_customer_id: userId,
-      return_url: `${origin}/app`,
-    });
-    return NextResponse.redirect(session.customer_portal_url, 303);
   } catch (error) {
-    console.error("Polar portal failed", error);
+    console.error("Stripe customer lookup failed", error);
+    return NextResponse.redirect(`${origin}/app?billing=error`);
+  }
+  if (!customerId) {
+    return NextResponse.redirect(`${origin}/app?billing=no-portal`);
+  }
+
+  try {
+    const session = await stripe.billingPortal.sessions.create({
+      customer: customerId,
+      return_url: `${origin}/app?view=billing`,
+    });
+    return NextResponse.redirect(session.url, 303);
+  } catch (error) {
+    console.error("Stripe portal failed", error);
     return NextResponse.redirect(`${origin}/app?billing=error`);
   }
 }

@@ -51,7 +51,7 @@ Bait snippets are harmless to visitors and search engines; trap pages send `X-Ro
 
 ### 2. Self-host
 
-Requirements: Bun, a Clerk application, a Convex deployment, and (optionally) Polar for billing.
+Requirements: Bun, a Clerk application, a Convex deployment, and optionally Stripe (cards) and NOWPayments (crypto) for billing.
 
 ```bash
 git clone https://github.com/Zapdev-labs/pyrite
@@ -69,28 +69,30 @@ bun dev                # tab 2: http://localhost:3000
    bunx convex env set PYRITE_INGEST_SECRET "$(openssl rand -hex 24)"
    ```
    Put the same `PYRITE_INGEST_SECRET` in `.env.local`.
-4. Optional billing setup with a Polar organization access token:
-   ```bash
-   POLAR_ACCESS_TOKEN=... bun scripts/polar-setup.ts
-   ```
-   The script creates the four recurring products (Pro/Team, monthly/annual) and prints the env lines to copy.
+4. Optional billing setup:
+   - Stripe card subscriptions:
+     ```bash
+     STRIPE_SECRET_KEY=sk_... bun scripts/stripe-setup.ts
+     ```
+     The script creates (or reuses) the four recurring prices (Pro/Team, monthly/annual) and prints the env lines to copy. Set `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and the four `STRIPE_PRICE_*` values.
+   - NOWPayments crypto invoices: set `NOWPAYMENTS_API_KEY` and `NOWPAYMENTS_IPN_SECRET`. If either pair is omitted, that payment method is hidden and its routes redirect with `billing=unconfigured`.
 
 ### Deploying to Vercel
 
 1. Import the GitHub repo in Vercel (framework: Next.js, install `bun install`, build `bun run build`).
-2. Add the environment variables from `.env.local` to the Vercel project (`NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CONVEX_SITE_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `PYRITE_INGEST_SECRET`, and the Polar values if billing is on).
+2. Add the environment variables from `.env.local` to the Vercel project (`NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CONVEX_SITE_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `PYRITE_INGEST_SECRET`, and the Stripe/NOWPayments values if billing is on).
 3. Deploy `convex/` to production with `bunx convex deploy` and set the same Convex env vars on the production deployment (`CLERK_JWT_ISSUER_DOMAIN`, `PYRITE_INGEST_SECRET`).
 4. Create a Clerk production instance and point its domain at the deployment; update the Clerk keys and issuer domain.
-5. For Polar, create a webhook endpoint at `https://<domain>/api/polar/webhook` for `subscription.*` events and set `POLAR_WEBHOOK_SECRET`; set `POLAR_ENVIRONMENT=production` and the production product IDs.
+5. For Stripe, create a webhook endpoint at `https://<domain>/api/stripe/webhook` for `customer.subscription.created`, `customer.subscription.updated`, and `customer.subscription.deleted`, then set `STRIPE_WEBHOOK_SECRET`. Enable the Stripe Customer Portal under Settings → Billing → Customer portal. For crypto, set `NOWPAYMENTS_API_KEY` and `NOWPAYMENTS_IPN_SECRET`; invoices use `https://<domain>/api/billing/crypto/webhook` as the IPN callback.
 
 ## Architecture
 
 | Layer | Choice | Responsibility |
 | --- | --- | --- |
-| Web | Next.js 16 App Router | Landing page, Clerk-protected `/app`, trap route `/t/[...path]`, billing + Polar webhook routes, `public/shield.js` |
+| Web | Next.js 16 App Router | Landing page, Clerk-protected `/app`, trap route `/t/[...path]`, billing + Stripe/NOWPayments webhook routes, `public/shield.js` |
 | Auth | Clerk | Console sessions, user ids as trap ownership, JWT template for Convex |
 | Data | Convex | `traps`, `hits`, `subscriptions`; live dashboard query; plan limits; hit ingest |
-| Payments | Polar | Checkout sessions, customer portal, verified `subscription.*` webhooks synced into Convex |
+| Payments | Stripe + NOWPayments | Stripe card subscriptions and customer portal; NOWPayments prepaid crypto invoices; signed webhooks synced into Convex |
 | Trap engine | `lib/trap-content.ts` + `app/t/[...path]/route.ts` | Deterministic decoys, canary tokens, bounded tarpit, agent classification |
 
 Key files:
@@ -101,9 +103,11 @@ Key files:
 - `convex/traps.ts` — owner-scoped CRUD and the live dashboard query.
 - `convex/sites.ts` — domain claims and the DNS/HTTP ownership verification action.
 - `convex/ingest.ts` — secret-gated hit/canary ingestion and step counters.
-- `convex/billing.ts`, `convex/lib/plans.ts` — subscription sync and plan limits.
-- `app/api/billing/checkout|portal/route.ts` — Polar checkout and customer portal.
-- `app/api/polar/webhook/route.ts` — verified Polar webhook handler.
+- `convex/billing.ts`, `convex/lib/plans.ts` — subscription sync, crypto orders, and plan limits.
+- `app/api/billing/checkout|portal/route.ts` — Stripe checkout and customer portal.
+- `app/api/billing/crypto/route.ts` — NOWPayments invoice creation.
+- `app/api/billing/crypto/webhook/route.ts` — HMAC-verified NOWPayments IPN handler.
+- `app/api/stripe/webhook/route.ts` — signature-verified Stripe subscription webhook handler.
 - `components/console.tsx` — dark/light console with overview, traps, sites, hit feed, playground, deploy/bait, billing, settings.
 - `public/shield.js` — zero-code bait injector.
 
@@ -120,7 +124,7 @@ Hits record a `User-Agent` plus optional `X-Agent` / `X-Pyrite-Agent` headers. `
 | Team | $79/mo or $790/yr | 100 | 1 year |
 | Enterprise | Custom | Self-host under Apache-2.0 or contact the lab | — |
 
-Trap limits and history windows are enforced in Convex. Annual billing is two months free. Polar's sandbox is used when `POLAR_ENVIRONMENT=sandbox`.
+Trap limits and history windows are enforced in Convex. Annual billing is two months free. Stripe handles recurring card subscriptions and the customer portal; crypto invoices are prepaid terms (30 days monthly, 365 days annual) that expire unless paid again.
 
 ## Environment variables
 

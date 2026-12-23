@@ -25,6 +25,19 @@ export const subscriptionStatusValidator = v.union(
   v.literal("revoked"),
 );
 
+export const billingProviderValidator = v.union(v.literal("stripe"), v.literal("crypto"));
+
+export const billingIntervalValidator = v.union(v.literal("month"), v.literal("year"));
+
+export const cryptoOrderStatusValidator = v.union(
+  v.literal("pending"),
+  v.literal("paid"),
+  v.literal("partial"),
+  v.literal("failed"),
+  v.literal("expired"),
+  v.literal("refunded"),
+);
+
 export default defineSchema({
   sites: defineTable({
     ownerId: v.string(),
@@ -70,11 +83,26 @@ export default defineSchema({
     ownerId: v.string(),
     plan: planValidator,
     status: subscriptionStatusValidator,
-    polarSubscriptionId: v.optional(v.string()),
-    polarCustomerId: v.optional(v.string()),
+    provider: v.optional(billingProviderValidator),
+    providerSubscriptionId: v.optional(v.string()),
+    providerCustomerId: v.optional(v.string()),
     currentPeriodEnd: v.optional(v.number()),
     updatedAt: v.number(),
   })
     .index("by_owner", ["ownerId"])
-    .index("by_polar_subscription", ["polarSubscriptionId"]),
+    .index("by_provider_subscription", ["providerSubscriptionId"]),
+  cryptoOrders: defineTable({
+    ownerId: v.string(),
+    orderId: v.string(),
+    plan: planValidator,
+    interval: billingIntervalValidator,
+    amountCents: v.number(),
+    status: cryptoOrderStatusValidator,
+    paymentId: v.optional(v.string()),
+    invoiceId: v.optional(v.string()),
+    createdAt: v.number(),
+    paidAt: v.optional(v.number()),
+  })
+    .index("by_order_id", ["orderId"])
+    .index("by_owner", ["ownerId"]),
 });

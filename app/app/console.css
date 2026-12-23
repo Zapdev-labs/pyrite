@@ -1021,6 +1021,27 @@
   gap: 7px;
 }
 
+.c-crypto-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 2px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--color-muted);
+}
+
+.c-crypto-row span {
+  width: 100%;
+}
+
+.c-crypto-row a {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .c-plan-btn,
 .c-plan-actions .c-btn {
   width: 100%;

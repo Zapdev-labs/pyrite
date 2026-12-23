@@ -66,7 +66,14 @@ function clockTime(at: number): string {
   return new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-export function Console({ billingReady }: { billingReady: boolean }) {
+export function Console({
+  stripeReady,
+  cryptoReady,
+}: {
+  stripeReady: boolean;
+  cryptoReady: boolean;
+}) {
+  const billingReady = stripeReady || cryptoReady;
   const { user } = useUser();
   const { signOut } = useClerk();
   const data = useQuery(api.traps.dashboard);
@@ -103,11 +110,17 @@ export function Console({ billingReady }: { billingReady: boolean }) {
       const params = new URLSearchParams(window.location.search);
       const billingState = params.get("billing");
       if (billingState === "success") {
-        setNotice("Payment received. Your plan updates as soon as Polar's webhook lands — usually a few seconds.");
+        setNotice("Payment received. Your plan updates as soon as Stripe's webhook lands — usually a few seconds.");
+      } else if (billingState === "crypto-pending") {
+        setNotice("Crypto invoice created. Your plan activates once NOWPayments confirms the payment on-chain — usually a few minutes.");
+      } else if (billingState === "canceled") {
+        setNotice("Checkout canceled.");
       } else if (billingState === "unconfigured") {
-        setNotice("Polar is not configured on this deployment yet. Add POLAR_ACCESS_TOKEN and the four product IDs to enable checkout.");
+        setNotice("Billing is not configured on this deployment yet. Add Stripe keys and price IDs, or NOWPayments keys, to enable checkout.");
+      } else if (billingState === "no-portal") {
+        setNotice("No Stripe billing profile is attached to this account. Crypto plans are prepaid and renew manually.");
       } else if (billingState === "error") {
-        setError("Polar checkout could not be started. Check the server logs and try again.");
+        setError("Checkout could not be started. Check the server logs and try again.");
       }
       if (params.get("view") === "billing") setView("billing");
       if (billingState || params.get("view")) {
@@ -1203,8 +1216,8 @@ export function Console({ billingReady }: { billingReady: boolean }) {
               {!billingReady ? (
                 <div className="c-banner" data-tone="info">
                   <span>
-                    Polar is not configured on this deployment yet. Add POLAR_ACCESS_TOKEN and the four product IDs
-                    to enable checkout.
+                    Billing is not configured on this deployment yet. Add Stripe keys and price IDs, or NOWPayments
+                    keys, to enable checkout.
                   </span>
                 </div>
               ) : null}
@@ -1221,6 +1234,8 @@ export function Console({ billingReady }: { billingReady: boolean }) {
                   <a className="c-btn" data-tone="ghost" href="/api/billing/portal">
                     Manage billing
                   </a>
+                ) : billing?.provider === "crypto" && currentPlan !== "free" ? (
+                  <span className="c-muted c-small">Prepaid crypto · renews manually</span>
                 ) : null}
               </section>
               <div className="c-plans">
@@ -1240,10 +1255,14 @@ export function Console({ billingReady }: { billingReady: boolean }) {
                     <span className="c-btn c-plan-btn" data-tone="ghost" data-disabled="true">
                       Current plan
                     </span>
-                  ) : (
+                  ) : billing?.hasBillingPortal ? (
                     <a className="c-btn c-plan-btn" data-tone="ghost" href="/api/billing/portal">
                       Manage plan
                     </a>
+                  ) : (
+                    <span className="c-btn c-plan-btn" data-tone="ghost" data-disabled="true">
+                      Prepaid crypto
+                    </span>
                   )}
                 </article>
                 <article className="c-card c-plan c-plan-featured">
@@ -1264,12 +1283,39 @@ export function Console({ billingReady }: { billingReady: boolean }) {
                     </span>
                   ) : (
                     <div className="c-plan-actions">
-                      <a className="c-btn" data-tone="accent" href="/api/billing/checkout?plan=pro&interval=month">
-                        Go Pro · $19/mo
-                      </a>
-                      <a className="c-btn" data-tone="ghost" href="/api/billing/checkout?plan=pro&interval=year">
-                        Annual · $190
-                      </a>
+                      {stripeReady ? (
+                        <>
+                          <a className="c-btn" data-tone="accent" href="/api/billing/checkout?plan=pro&interval=month">
+                            Go Pro · $19/mo
+                          </a>
+                          <a className="c-btn" data-tone="ghost" href="/api/billing/checkout?plan=pro&interval=year">
+                            Annual · $190
+                          </a>
+                        </>
+                      ) : null}
+                      {cryptoReady ? (
+                        stripeReady ? (
+                          <div className="c-crypto-row">
+                            <span>Pay with crypto (prepaid)</span>
+                            <a href="/api/billing/crypto?plan=pro&interval=month">Monthly</a>
+                            <a href="/api/billing/crypto?plan=pro&interval=year">Annual</a>
+                          </div>
+                        ) : (
+                          <>
+                            <a className="c-btn" data-tone="accent" href="/api/billing/crypto?plan=pro&interval=month">
+                              Crypto · $19/mo
+                            </a>
+                            <a className="c-btn" data-tone="ghost" href="/api/billing/crypto?plan=pro&interval=year">
+                              Crypto annual · $190
+                            </a>
+                          </>
+                        )
+                      ) : null}
+                      {!billingReady ? (
+                        <span className="c-btn c-plan-btn" data-tone="ghost" data-disabled="true">
+                          Checkout unavailable
+                        </span>
+                      ) : null}
                     </div>
                   )}
                 </article>
@@ -1291,12 +1337,39 @@ export function Console({ billingReady }: { billingReady: boolean }) {
                     </span>
                   ) : (
                     <div className="c-plan-actions">
-                      <a className="c-btn" data-tone="accent" href="/api/billing/checkout?plan=team&interval=month">
-                        Go Team · $79/mo
-                      </a>
-                      <a className="c-btn" data-tone="ghost" href="/api/billing/checkout?plan=team&interval=year">
-                        Annual · $790
-                      </a>
+                      {stripeReady ? (
+                        <>
+                          <a className="c-btn" data-tone="accent" href="/api/billing/checkout?plan=team&interval=month">
+                            Go Team · $79/mo
+                          </a>
+                          <a className="c-btn" data-tone="ghost" href="/api/billing/checkout?plan=team&interval=year">
+                            Annual · $790
+                          </a>
+                        </>
+                      ) : null}
+                      {cryptoReady ? (
+                        stripeReady ? (
+                          <div className="c-crypto-row">
+                            <span>Pay with crypto (prepaid)</span>
+                            <a href="/api/billing/crypto?plan=team&interval=month">Monthly</a>
+                            <a href="/api/billing/crypto?plan=team&interval=year">Annual</a>
+                          </div>
+                        ) : (
+                          <>
+                            <a className="c-btn" data-tone="accent" href="/api/billing/crypto?plan=team&interval=month">
+                              Crypto · $79/mo
+                            </a>
+                            <a className="c-btn" data-tone="ghost" href="/api/billing/crypto?plan=team&interval=year">
+                              Crypto annual · $790
+                            </a>
+                          </>
+                        )
+                      ) : null}
+                      {!billingReady ? (
+                        <span className="c-btn c-plan-btn" data-tone="ghost" data-disabled="true">
+                          Checkout unavailable
+                        </span>
+                      ) : null}
                     </div>
                   )}
                 </article>
@@ -1320,8 +1393,9 @@ export function Console({ billingReady }: { billingReady: boolean }) {
                 </article>
               </div>
               <p className="c-muted c-small">
-                Prices in USD. Annual billing is two months free. Paid plans renew automatically; cancel or switch
-                from the Polar customer portal. Self-hosting is free under Apache 2.0.
+                Prices in USD. Annual billing is two months free. Card subscriptions renew automatically and can be
+                managed in the Stripe customer portal. Crypto payments are prepaid one-time invoices via NOWPayments
+                and renew manually. Self-hosting is free under Apache 2.0.
               </p>
             </>
           ) : null}

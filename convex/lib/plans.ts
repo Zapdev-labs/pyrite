@@ -13,6 +13,23 @@ export function isPlanId(value: string): value is PlanId {
   return value === "free" || value === "pro" || value === "team";
 }
 
+export type PaidPlanId = "pro" | "team";
+export type BillingInterval = "month" | "year";
+
+export function isPaidPlanId(value: string): value is PaidPlanId {
+  return value === "pro" || value === "team";
+}
+
+export const CRYPTO_PLAN_PRICES: Record<PaidPlanId, Record<BillingInterval, number>> = {
+  pro: { month: 1900, year: 19000 },
+  team: { month: 7900, year: 79000 },
+};
+
+export const CRYPTO_PLAN_DAYS: Record<BillingInterval, number> = {
+  month: 30,
+  year: 365,
+};
+
 export async function getOwnerPlan(
   ctx: { db: QueryCtx["db"] },
   ownerId: string,
