@@ -86,6 +86,7 @@ export default defineSchema({
     provider: v.optional(billingProviderValidator),
     providerSubscriptionId: v.optional(v.string()),
     providerCustomerId: v.optional(v.string()),
+    providerEventAt: v.optional(v.number()),
     currentPeriodEnd: v.optional(v.number()),
     updatedAt: v.number(),
   })

@@ -93,6 +93,7 @@ export const syncSubscription = mutation({
     provider: billingProviderValidator,
     providerSubscriptionId: v.optional(v.string()),
     providerCustomerId: v.optional(v.string()),
+    providerEventAt: v.optional(v.number()),
     currentPeriodEnd: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
@@ -106,6 +107,14 @@ export const syncSubscription = mutation({
       .query("subscriptions")
       .withIndex("by_owner", (q) => q.eq("ownerId", args.ownerId))
       .unique();
+    if (
+      existing &&
+      existing.providerEventAt !== undefined &&
+      args.providerEventAt !== undefined &&
+      args.providerEventAt < existing.providerEventAt
+    ) {
+      return null;
+    }
 
     const fields = {
       ownerId: args.ownerId,
@@ -117,6 +126,9 @@ export const syncSubscription = mutation({
         : {}),
       ...(args.providerCustomerId !== undefined
         ? { providerCustomerId: args.providerCustomerId }
+        : {}),
+      ...(args.providerEventAt !== undefined
+        ? { providerEventAt: args.providerEventAt }
         : {}),
       ...(args.currentPeriodEnd !== undefined
         ? { currentPeriodEnd: args.currentPeriodEnd }

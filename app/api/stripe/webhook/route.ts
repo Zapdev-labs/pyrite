@@ -116,6 +116,7 @@ export async function POST(request: Request) {
       status,
       provider: "stripe",
       providerSubscriptionId: subscription.id,
+      providerEventAt: event.created * 1000,
       ...(customerId ? { providerCustomerId: customerId } : {}),
       ...(periodEnd !== undefined ? { currentPeriodEnd: periodEnd } : {}),
     });
