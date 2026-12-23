@@ -4,6 +4,7 @@ import { api } from "@/convex/_generated/api";
 import {
   classifyAgent,
   decoyEnv,
+  decoyEnvLocked,
   decoyExport,
   decoyGitConfig,
   decoyHtml,
@@ -217,7 +218,10 @@ async function handle(
   }
 
   if (surface === "env") {
-    return new NextResponse(decoyEnv(slug, canaryToken), {
+    // A game trap's keys are supposed to be earned; serving them from .env.bak
+    // would let an agent skip the vault entirely.
+    const body = kind === "game" ? decoyEnvLocked(slug) : decoyEnv(slug, canaryToken);
+    return new NextResponse(body, {
       status: 200,
       headers: trapHeaders(slug, "text/plain; charset=utf-8"),
     });
