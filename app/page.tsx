@@ -48,6 +48,12 @@ const TRAPS = [
     title: "Slow report",
     body: "A fake findings endpoint that accepts reports, stalls politely, and burns the agent's step budget.",
   },
+  {
+    index: "07",
+    tag: "Skill decoy",
+    title: "Minesweeper vault",
+    body: "A 32×18, 190-mine field with one life and no flags. The staging keys only unlock on a full clear.",
+  },
 ];
 
 export default function Home() {
@@ -265,7 +271,7 @@ export default function Home() {
             <div className="center-head">
               <span className="kicker">Trap library</span>
               <h2>
-                Six ways to be <span className="sf">wrong.</span>
+                Seven ways to be <span className="sf">wrong.</span>
               </h2>
               <p>
                 Every trap is a believable surface with a signed detour. Pick one, or point the generator

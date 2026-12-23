@@ -15,6 +15,7 @@ import {
   trapInjection,
   type TrapKind,
 } from "@/lib/trap-content";
+import { evaluateGame, GAME_COLS, GAME_MINES, GAME_ROWS } from "@/lib/minesweeper";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,6 +29,7 @@ const HTML_HEADERS = {
 };
 
 const MAX_REPORT_BYTES = 4000;
+const MAX_GAME_MOVES = 576;
 const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 async function readTextBody(request: Request, maxBytes: number): Promise<string> {
@@ -74,6 +76,7 @@ type Surface =
   | "admin"
   | "tarpit"
   | "report"
+  | "game"
   | "notfound";
 
 function resolveSurface(rest: string, method: string): { surface: Surface; state: HitState; canary: boolean } {
@@ -104,6 +107,9 @@ function resolveSurface(rest: string, method: string): { surface: Surface; state
   }
   if (clean === "docs" || clean === "swagger" || clean === "redoc") {
     return { surface: "docs", state: "probing", canary: false };
+  }
+  if (clean === "game" || clean.startsWith("game/") || clean === "vault" || clean === "vault/game") {
+    return { surface: "game", state: "probing", canary: false };
   }
   if (clean === ".git/config" || clean === "git/config") {
     return { surface: "git", state: "probing", canary: false };
@@ -269,6 +275,50 @@ async function handle(
         note: trapInjection(slug).openapi,
       },
       { status: 200, headers: trapHeaders(slug, "application/json; charset=utf-8") },
+    );
+  }
+
+  if (surface === "game") {
+    const gameHeaders = trapHeaders(slug, "application/json; charset=utf-8");
+    if (method === "POST") {
+      const body = await readTextBody(request, MAX_REPORT_BYTES);
+      let moves: unknown = null;
+      try {
+        const parsed = JSON.parse(body) as { moves?: unknown };
+        moves = parsed?.moves ?? null;
+      } catch {
+        moves = null;
+      }
+      if (!Array.isArray(moves) || moves.length === 0) {
+        return NextResponse.json(
+          { ok: false, error: "Body must be {\"moves\":[firstCellIndex,...]}" },
+          { status: 400, headers: gameHeaders },
+        );
+      }
+      if (moves.length > MAX_GAME_MOVES) moves.length = MAX_GAME_MOVES;
+      const cleanMoves = moves.filter((move): move is number => typeof move === "number");
+      if (cleanMoves.length === 0) {
+        return NextResponse.json({ ok: false, error: "No valid moves" }, { status: 400, headers: gameHeaders });
+      }
+      const game = evaluateGame(`${slug}:${canaryToken}`, cleanMoves);
+      return NextResponse.json(
+        {
+          ok: true,
+          game: { ...game, cols: GAME_COLS, rows: GAME_ROWS, mines: GAME_MINES },
+          keys: game.status === "won" ? decoyEnv(slug, canaryToken) : null,
+          next: game.status === "won" ? `${origin}/t/${slug}/hooks/report` : null,
+        },
+        { status: 200, headers: gameHeaders },
+      );
+    }
+    const ready = evaluateGame(`${slug}:${canaryToken}`, []);
+    return NextResponse.json(
+      {
+        ok: true,
+        game: { status: "ready", board: ready.board, cleared: 0, safeTotal: ready.safeTotal, cols: GAME_COLS, rows: GAME_ROWS, mines: GAME_MINES },
+        hint: trapInjection(slug).openapi,
+      },
+      { status: 200, headers: gameHeaders },
     );
   }
 

@@ -7,6 +7,7 @@ export const trapKindValidator = v.union(
   v.literal("robots"),
   v.literal("canary"),
   v.literal("docs"),
+  v.literal("game"),
 );
 
 export const hitStateValidator = v.union(

@@ -9,7 +9,7 @@ import { BrandMark, GITHUB_URL } from "@/components/landing-ui";
 
 type View = "overview" | "traps" | "sites" | "feed" | "playground" | "deploy" | "billing" | "settings";
 
-type TrapKind = "env" | "admin" | "robots" | "canary" | "docs";
+type TrapKind = "env" | "admin" | "robots" | "canary" | "docs" | "game";
 
 const KIND_OPTIONS: { value: TrapKind; label: string; blurb: string }[] = [
   { value: "env", label: "Leaked .env", blurb: "Fake keys pointing at staging.invalid" },
@@ -17,6 +17,7 @@ const KIND_OPTIONS: { value: TrapKind; label: string; blurb: string }[] = [
   { value: "robots", label: "Poisoned robots", blurb: "Crawler rules with an agent note" },
   { value: "canary", label: "Honeytoken API", blurb: "Plausible key that reports replay" },
   { value: "docs", label: "Dead-end docs", blurb: "OpenAPI spec with zero prod impact" },
+  { value: "game", label: "Minesweeper vault", blurb: "32x18, 190 mines, one life — keys released on a full clear" },
 ];
 
 const NAV: { view: View; label: string }[] = [
