@@ -15,6 +15,23 @@ export const metadata: Metadata = {
     description:
       "Believable decoys, prompt injections in every channel, and a trail of fake findings that leads nowhere near your real stack.",
     type: "website",
+    url: "/",
+    siteName: "Pyrite",
+    images: [
+      {
+        url: "/og-card.png",
+        width: 1200,
+        height: 630,
+        alt: "Pyrite — Fool's gold for autonomous attackers",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Pyrite — Fool's gold for autonomous attackers",
+    description:
+      "Believable decoys, prompt injections in every channel, and a trail of fake findings that leads nowhere near your real stack.",
+    images: ["/og-card.png"],
   },
 };
 
