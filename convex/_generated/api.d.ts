@@ -11,6 +11,9 @@
 import type * as billing from "../billing.js";
 import type * as ingest from "../ingest.js";
 import type * as lib_plans from "../lib/plans.js";
+import type * as lib_random from "../lib/random.js";
+import type * as lib_secrets from "../lib/secrets.js";
+import type * as sites from "../sites.js";
 import type * as traps from "../traps.js";
 
 import type {
@@ -23,6 +26,9 @@ declare const fullApi: ApiFromModules<{
   billing: typeof billing;
   ingest: typeof ingest;
   "lib/plans": typeof lib_plans;
+  "lib/random": typeof lib_random;
+  "lib/secrets": typeof lib_secrets;
+  sites: typeof sites;
   traps: typeof traps;
 }>;
 

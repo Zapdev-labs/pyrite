@@ -226,8 +226,9 @@ export default function Home() {
                 </h2>
               </div>
               <p className="head-side">
-                Pyrite lives on one edge route. Name a trap, pick a decoy, then bait it from your real site
-                with a hidden link, robots.txt line, or response header — the console hands you all three.
+                Pyrite lives on one edge route. Name a trap, pick a decoy, verify your domain, then bait it
+                from your real site with a hidden link, robots.txt line, or response header — the console
+                hands you all three.
               </p>
             </div>
             <div className="steps">
@@ -523,6 +524,15 @@ export default function Home() {
                 <p>
                   Trap pages live at unlisted <code>/t/&lt;slug&gt;</code> URLs, send <code>noindex</code>,
                   and include a human-readable note. Your real site, sitemap, and analytics are untouched.
+                </p>
+              </details>
+              <details className="faq-item">
+                <summary>How do you verify I own my site?</summary>
+                <p>
+                  Add a TXT record at <code>_pyrite.yourdomain.com</code> with the one-time token from the
+                  console, or serve it at <code>/.well-known/pyrite-verify.txt</code>. Pyrite checks DNS and
+                  the file before unlocking the bait kit for that domain. The decoy itself stays hosted on
+                  Pyrite, so nothing is installed on your site.
                 </p>
               </details>
               <details className="faq-item">

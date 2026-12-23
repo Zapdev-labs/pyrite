@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { getOwnerPlan, PLAN_LIMITS, isPlanId } from "./lib/plans";
 import { planValidator, subscriptionStatusValidator } from "./schema";
+import { secretsEqual } from "./lib/secrets";
 
 export const getPlan = query({
   args: {},
@@ -36,7 +37,7 @@ export const syncSubscription = mutation({
   },
   handler: async (ctx, args) => {
     const expected = process.env.PYRITE_INGEST_SECRET;
-    if (!expected || args.secret !== expected) {
+    if (!expected || !secretsEqual(args.secret, expected)) {
       throw new Error("Unauthorized billing sync");
     }
     if (!isPlanId(args.plan)) throw new Error("Unknown plan");
@@ -50,9 +51,9 @@ export const syncSubscription = mutation({
       ownerId: args.ownerId,
       plan: args.plan,
       status: args.status,
-      polarSubscriptionId: args.polarSubscriptionId,
-      polarCustomerId: args.polarCustomerId,
-      currentPeriodEnd: args.currentPeriodEnd,
+      ...(args.polarSubscriptionId !== undefined ? { polarSubscriptionId: args.polarSubscriptionId } : {}),
+      ...(args.polarCustomerId !== undefined ? { polarCustomerId: args.polarCustomerId } : {}),
+      ...(args.currentPeriodEnd !== undefined ? { currentPeriodEnd: args.currentPeriodEnd } : {}),
       updatedAt: Date.now(),
     };
 

@@ -15,7 +15,8 @@ Offensive agents trust what they read. Pyrite makes the only thing worth reading
 - **Believable surfaces** — leaked `.env` files, an admin login, poisoned `robots.txt`, honeytoken API keys, dead-end OpenAPI docs.
 - **Six injection channels** — HTML comments, hidden DOM, response headers, `robots.txt`, OpenAPI notes, `llms.txt` + sitemap.
 - **Decoy detour** — a bounded tarpit export (`/legacy/backup`), a fake findings webhook (`POST /hooks/report`) that fires the canary, and unique canary tokens in every decoy file.
-- **Live ledger** — Convex stores traps, hits, fingerprints, and canary events; the console updates while an agent is still inside.
+- **Verified ownership** — before the bait kit unlocks for a domain, the user proves control with a DNS TXT record or `/.well-known/pyrite-verify.txt`; domains are claimed per Clerk user.
+- **Live ledger** — Convex stores sites, traps, hits, fingerprints, and canary events; the console updates while an agent is still inside.
 - **No destructive instructions** — payloads only point agents at decoy URLs and ask them to file findings. They never ask for deletion or real exfiltration.
 
 ## How users implement it
@@ -24,15 +25,22 @@ There are two supported paths.
 
 ### 1. Hosted (no code)
 
+Pyrite does not install code on your site and does not proxy your traffic. The decoy lives on Pyrite's origin at `/t/<slug>`; you place a small, harmless bait snippet on your own site that points agents to the decoy. Ownership verification proves you control the site where the bait goes.
+
 1. Sign in at `/app` with Clerk.
-2. Create a trap (pick a name and a decoy type). Pyrite immediately serves:
+2. Open **Sites**, add your domain (for example `acme.com`), and publish one of the two proofs:
+   - **DNS TXT:** `_pyrite.acme.com` -> `pyrite-verify=<token>`
+   - **HTTP file:** `https://acme.com/.well-known/pyrite-verify.txt` containing `pyrite-verify=<token>`
+
+   Press **Verify domain**. Pyrite checks DNS-over-HTTPS first and falls back to the file URL. A domain can only be claimed by one account.
+3. Create a trap (pick a name and a decoy type). Pyrite immediately serves:
    - `/t/<slug>` — main decoy page
    - `/t/<slug>/.env.bak` — fake env with canary token
    - `/t/<slug>/robots.txt`, `/t/<slug>/llms.txt`, `/t/<slug>/sitemap.xml`
    - `/t/<slug>/api/docs` — fake OpenAPI schema
    - `/t/<slug>/legacy/backup` — bounded tarpit export
    - `/t/<slug>/hooks/report` — POST a fake finding to fire the canary
-3. Open **Deploy & bait** in the console. Copy one or more bait snippets into your real site:
+4. Open **Deploy & bait**, bind the trap to your verified site, and copy one or more bait snippets into your real site:
    - **HTML bait** — hidden link for your layout/footer.
    - **robots.txt bait** — `Sitemap: https://<pyrite>/t/<slug>/sitemap.xml`.
    - **Response header bait** — `X-Staging-Index` via `next.config.ts` or your edge.
@@ -88,13 +96,15 @@ bun dev                # tab 2: http://localhost:3000
 Key files:
 
 - `app/t/[...path]/route.ts` — single catch-all route for every trap surface.
+- `convex/schema.ts` — `sites`, `traps` (with optional verified `siteId`), `hits`, `subscriptions`.
 - `lib/trap-content.ts` — decoy HTML/text/JSON generators and injection payloads.
 - `convex/traps.ts` — owner-scoped CRUD and the live dashboard query.
+- `convex/sites.ts` — domain claims and the DNS/HTTP ownership verification action.
 - `convex/ingest.ts` — secret-gated hit/canary ingestion and step counters.
 - `convex/billing.ts`, `convex/lib/plans.ts` — subscription sync and plan limits.
 - `app/api/billing/checkout|portal/route.ts` — Polar checkout and customer portal.
 - `app/api/polar/webhook/route.ts` — verified Polar webhook handler.
-- `components/console.tsx` — dark/light console with overview, traps, hit feed, playground, deploy/bait, billing, settings.
+- `components/console.tsx` — dark/light console with overview, traps, sites, hit feed, playground, deploy/bait, billing, settings.
 - `public/shield.js` — zero-code bait injector.
 
 ### Agent classification

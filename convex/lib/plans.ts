@@ -22,7 +22,10 @@ export async function getOwnerPlan(
     .withIndex("by_owner", (q) => q.eq("ownerId", ownerId))
     .unique();
   if (!sub || sub.plan === "free") return "free";
-  const withinPeriod = !sub.currentPeriodEnd || sub.currentPeriodEnd > Date.now();
+  const withinPeriod =
+    typeof sub.currentPeriodEnd === "number" &&
+    Number.isFinite(sub.currentPeriodEnd) &&
+    sub.currentPeriodEnd > Date.now();
   if (!withinPeriod) return "free";
   if (sub.status === "active" || sub.status === "canceled" || sub.status === "past_due") {
     return sub.plan;

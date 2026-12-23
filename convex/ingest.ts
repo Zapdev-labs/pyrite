@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { mutation } from "./_generated/server";
 import { hitStateValidator } from "./schema";
+import { secretsEqual } from "./lib/secrets";
 
 export const recordHit = mutation({
   args: {
@@ -15,7 +16,7 @@ export const recordHit = mutation({
   },
   handler: async (ctx, args) => {
     const expected = process.env.PYRITE_INGEST_SECRET;
-    if (!expected || args.secret !== expected) {
+    if (!expected || !secretsEqual(args.secret, expected)) {
       throw new Error("Unauthorized ingest");
     }
 

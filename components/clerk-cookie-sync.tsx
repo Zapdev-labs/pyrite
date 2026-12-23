@@ -51,7 +51,9 @@ export function ClerkCookieSync() {
           .map((part) => part.split("=")[0])
           .find((name) => name.startsWith("__session_"))
           ?.slice("__session_".length);
-        const attributes = "Max-Age=31536000; Path=/; SameSite=Lax";
+        const attributes = `Max-Age=31536000; Path=/; SameSite=Lax${
+          window.location.protocol === "https:" ? "; Secure" : ""
+        }`;
         document.cookie = `__client_uat=${value}; ${attributes}`;
         if (sessionSuffix) {
           document.cookie = `__client_uat_${sessionSuffix}=${value}; ${attributes}`;

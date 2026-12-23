@@ -1,8 +1,16 @@
 (function () {
   var script = document.currentScript;
   if (!script) return;
-  var trap = script.getAttribute("data-trap");
-  if (!trap) return;
+  var rawTrap = script.getAttribute("data-trap");
+  if (!rawTrap) return;
+  var parsed;
+  try {
+    parsed = new URL(rawTrap, window.location.href);
+  } catch {
+    return;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return;
+  var trap = parsed.href;
 
   var meta = document.createElement("meta");
   meta.name = "pyrite-trap";

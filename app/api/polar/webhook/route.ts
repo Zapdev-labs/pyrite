@@ -25,8 +25,9 @@ function normalizeStatus(eventType: string, raw: string): "active" | "canceled" 
   if (eventType === "subscription.revoked") return "revoked";
   if (raw === "active" || raw === "trialing") return "active";
   if (raw === "canceled") return "canceled";
-  if (raw === "past_due" || raw === "unpaid") return "past_due";
-  return "active";
+  if (raw === "past_due" || raw === "unpaid" || raw === "paused") return "past_due";
+  // Unknown or incomplete states fail closed instead of granting a paid plan.
+  return "revoked";
 }
 
 export const POST = Webhooks({
@@ -46,15 +47,20 @@ export const POST = Webhooks({
       (typeof customerMetadata.userId === "string" ? customerMetadata.userId : undefined) ??
       (typeof customer.external_id === "string" ? customer.external_id : undefined) ??
       (typeof data.external_customer_id === "string" ? data.external_customer_id : undefined);
-    if (!ownerId) return;
+    if (!ownerId || ownerId.length > 128) return;
 
+    const product = data.product;
+    const nestedProductId =
+      product && typeof product === "object" && "id" in product && typeof product.id === "string"
+        ? product.id
+        : undefined;
     const productId =
-      (typeof data.product_id === "string" ? data.product_id : undefined) ??
-      (typeof (data.product as Record<string, unknown> | undefined)?.id === "string"
-        ? ((data.product as Record<string, unknown>).id as string)
-        : undefined);
+      (typeof data.product_id === "string" ? data.product_id : undefined) ?? nestedProductId;
     const planFromMetadata = metadata.plan === "team" ? "team" : metadata.plan === "pro" ? "pro" : undefined;
-    const plan = planFromMetadata ?? productPlan(productId) ?? "pro";
+    // The purchased product is authoritative. Metadata is only a fallback when
+    // Polar omits the product, and unrecognized products grant nothing.
+    const plan = productId ? productPlan(productId) : planFromMetadata;
+    if (!plan) return;
 
     const rawPeriodEnd = data.current_period_end;
     const periodEnd =
@@ -72,7 +78,7 @@ export const POST = Webhooks({
       secret,
       ownerId,
       plan,
-      status: normalizeStatus(payload.type, String(data.status ?? "active")),
+      status: normalizeStatus(payload.type, String(data.status ?? "")),
       polarSubscriptionId: typeof data.id === "string" ? data.id : undefined,
       polarCustomerId: customerId,
       currentPeriodEnd: periodEnd && Number.isFinite(periodEnd) ? periodEnd : undefined,

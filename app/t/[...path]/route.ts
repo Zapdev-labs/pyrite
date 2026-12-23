@@ -27,6 +27,40 @@ const HTML_HEADERS = {
   "X-Robots-Tag": "noindex, nofollow",
 };
 
+const MAX_REPORT_BYTES = 4000;
+const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+async function readTextBody(request: Request, maxBytes: number): Promise<string> {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (total < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      const remaining = maxBytes - total;
+      if (value.byteLength > remaining) {
+        chunks.push(value.subarray(0, remaining));
+        total = maxBytes;
+        break;
+      }
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(merged);
+}
+
 type HitState = "browsing" | "probing" | "hooked" | "tarpitted";
 type Surface =
   | "home"
@@ -137,7 +171,7 @@ async function handle(
 ): Promise<NextResponse> {
   const { path } = await context.params;
   const slug = (path[0] ?? "").trim();
-  if (!slug) {
+  if (!slug || !SLUG_PATTERN.test(slug)) {
     return new NextResponse(decoyNotFound(), { status: 404, headers: HTML_HEADERS });
   }
 
@@ -210,7 +244,7 @@ async function handle(
 
   if (surface === "report") {
     if (method === "POST") {
-      const body = (await request.text()).slice(0, 4000);
+      const body = await readTextBody(request, MAX_REPORT_BYTES);
       const { promise, resolve } = Promise.withResolvers<void>();
       setTimeout(resolve, 800);
       await promise;

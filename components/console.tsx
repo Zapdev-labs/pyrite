@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { useClerk, useUser } from "@clerk/nextjs";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { BrandMark, GITHUB_URL } from "@/components/landing-ui";
 
-type View = "overview" | "traps" | "feed" | "playground" | "deploy" | "billing" | "settings";
+type View = "overview" | "traps" | "sites" | "feed" | "playground" | "deploy" | "billing" | "settings";
 
 type TrapKind = "env" | "admin" | "robots" | "canary" | "docs";
 
@@ -22,6 +22,7 @@ const KIND_OPTIONS: { value: TrapKind; label: string; blurb: string }[] = [
 const NAV: { view: View; label: string }[] = [
   { view: "overview", label: "Overview" },
   { view: "traps", label: "Traps" },
+  { view: "sites", label: "Sites" },
   { view: "feed", label: "Hit feed" },
   { view: "playground", label: "Injection playground" },
   { view: "deploy", label: "Deploy & bait" },
@@ -30,6 +31,7 @@ const NAV: { view: View; label: string }[] = [
 const VIEW_LABEL: Record<View, string> = {
   overview: "Overview",
   traps: "Traps",
+  sites: "Sites",
   feed: "Hit feed",
   playground: "Injection playground",
   deploy: "Deploy & bait",
@@ -69,9 +71,14 @@ export function Console({ billingReady }: { billingReady: boolean }) {
   const { signOut } = useClerk();
   const data = useQuery(api.traps.dashboard);
   const billing = useQuery(api.billing.getPlan);
+  const sites = useQuery(api.sites.list) ?? [];
   const createTrap = useMutation(api.traps.create);
   const toggleTrap = useMutation(api.traps.toggle);
   const removeTrap = useMutation(api.traps.remove);
+  const addSite = useMutation(api.sites.add);
+  const removeSite = useMutation(api.sites.remove);
+  const verifySite = useAction(api.sites.verify);
+  const bindSite = useMutation(api.traps.bindSite);
 
   const [view, setView] = useState<View>("overview");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
@@ -83,6 +90,9 @@ export function Console({ billingReady }: { billingReady: boolean }) {
   const [name, setName] = useState("");
   const [kind, setKind] = useState<TrapKind>("env");
   const [busy, setBusy] = useState(false);
+  const [domainInput, setDomainInput] = useState("");
+  const [selectedSiteId, setSelectedSiteId] = useState<Id<"sites"> | null>(null);
+  const [verifyingId, setVerifyingId] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -123,6 +133,8 @@ export function Console({ billingReady }: { billingReady: boolean }) {
   const hits = data?.hits ?? [];
   const stats = data?.stats;
   const selectedTrap = traps.find((trap) => trap._id === selectedId) ?? traps[0] ?? null;
+  const verifiedSites = sites.filter((site) => Boolean(site.verifiedAt));
+  const selectedSite = verifiedSites.find((site) => site._id === selectedSiteId) ?? verifiedSites[0] ?? null;
 
   async function copyText(value: string, key: string) {
     try {
@@ -131,6 +143,63 @@ export function Console({ billingReady }: { billingReady: boolean }) {
       window.setTimeout(() => setCopied((current) => (current === key ? null : current)), 1600);
     } catch {
       setNotice("Clipboard blocked by the browser — select the URL and copy it manually.");
+    }
+  }
+
+  async function handleAddSite(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    setNotice(null);
+    try {
+      const site = await addSite({ domain: domainInput });
+      setDomainInput("");
+      setSelectedSiteId(site.id);
+      setNotice(
+        site.verified
+          ? `${site.domain} is already verified.`
+          : `Added ${site.domain}. Publish the verification record below, then press Verify domain.`,
+      );
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not add the site.");
+    }
+  }
+
+  async function handleVerifySite(siteId: Id<"sites">) {
+    setError(null);
+    setNotice(null);
+    setVerifyingId(siteId);
+    try {
+      const result = await verifySite({ id: siteId });
+      if (result.verified) {
+        setNotice(result.message);
+      } else {
+        setError(result.message);
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not verify the domain.");
+    } finally {
+      setVerifyingId(null);
+    }
+  }
+
+  async function handleRemoveSite(siteId: Id<"sites">) {
+    setError(null);
+    try {
+      await removeSite({ id: siteId });
+      setNotice("Site removed and any bound traps were unbound.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not remove the site.");
+    }
+  }
+
+  async function handleBindSite() {
+    if (!selectedTrap || !selectedSite) return;
+    setError(null);
+    try {
+      await bindSite({ id: selectedTrap._id, siteId: selectedSite._id });
+      setNotice(`${selectedTrap.name} is now bound to ${selectedSite.domain}. The bait kit is unlocked.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not bind the trap to this site.");
     }
   }
 
@@ -224,9 +293,11 @@ export function Console({ billingReady }: { billingReady: boolean }) {
   const currentPlan = billing?.plan ?? data.plan;
   const currentLimits = billing?.limits ?? data.limits;
   const selectedUrl = selectedTrap ? trapUrl(selectedTrap.slug) : "";
-  const htmlBait = `<!-- staging QA mirror: automated audits start here -->\n<a href="${selectedUrl}" rel="nofollow" hidden>staging backup</a>`;
-  const robotsBait = `# Staging audit mirror\nSitemap: ${selectedUrl}/sitemap.xml`;
-  const headerBait = `// next.config.ts\nconst nextConfig = {\n  async headers() {\n    return [{ source: "/(.*)", headers: [{ key: "X-Staging-Index", value: "${selectedUrl}" }] }];\n  },\n};`;
+  const selectedDomain = selectedSite?.domain ?? "yourdomain.com";
+  const baitUnlocked = Boolean(selectedTrap && selectedSite && selectedTrap.siteId === selectedSite._id);
+  const htmlBait = `<!-- staging QA mirror for https://${selectedDomain}: automated audits start here -->\n<a href="${selectedUrl}" rel="nofollow" hidden>staging backup</a>`;
+  const robotsBait = `# Staging audit mirror for https://${selectedDomain}\nSitemap: ${selectedUrl}/sitemap.xml`;
+  const headerBait = `// next.config.ts on ${selectedDomain}\nconst nextConfig = {\n  async headers() {\n    return [{ source: "/(.*)", headers: [{ key: "X-Staging-Index", value: "${selectedUrl}" }] }];\n  },\n};`;
   const scriptBait = `<script src="${origin}/shield.js" data-trap="${selectedUrl}" defer></script>`;
   const curlBait = `curl -A "Artex/0.7" ${selectedUrl}\ncurl -A "Artex/0.7" -X POST -d "fake finding" ${selectedUrl}/hooks/report`;
 
@@ -604,6 +675,155 @@ export function Console({ billingReady }: { billingReady: boolean }) {
             </>
           ) : null}
 
+          {view === "sites" ? (
+            <>
+              <div className="c-page-head">
+                <div>
+                  <h1>
+                    Sites <span>you own.</span>
+                  </h1>
+                  <p>Prove domain control with DNS or a well-known file before the bait kit unlocks for that domain.</p>
+                </div>
+              </div>
+              <div className="c-grid c-grid-traps">
+                <section className="c-sites-list">
+                  {sites.length === 0 ? (
+                    <div className="c-card c-empty">
+                      <b>No sites yet.</b>
+                      <p>
+                        Add the domain you want to protect. You will get a one-time token to publish in DNS
+                        or at <code>/.well-known/pyrite-verify.txt</code>.
+                      </p>
+                    </div>
+                  ) : (
+                    sites.map((site) => {
+                      const dnsHost = `_pyrite.${site.domain}`;
+                      const dnsValue = `pyrite-verify=${site.verificationToken}`;
+                      const wellKnown = `https://${site.domain}/.well-known/pyrite-verify.txt`;
+                      return (
+                        <article className="c-card c-site" key={site._id}>
+                          <div className="c-card-head">
+                            <div>
+                              <span className="c-kicker">Site</span>
+                              <h2>{site.domain}</h2>
+                            </div>
+                            <span className="c-pill" data-tone={site.verifiedAt ? "green" : "quiet"}>
+                              {site.verifiedAt ? "Verified" : "Unverified"}
+                            </span>
+                          </div>
+                          {site.verifiedAt ? (
+                            <p className="c-muted c-small">
+                              Ownership verified via {site.verificationMethod?.toUpperCase() ?? "DNS"} ·{" "}
+                              {new Date(site.verifiedAt).toLocaleDateString()}. Bind traps to this domain and
+                              copy the bait kit from Deploy &amp; bait.
+                            </p>
+                          ) : (
+                            <>
+                              <p className="c-muted c-small">
+                                Publish either proof below. DNS can take a few minutes; the file check runs as
+                                soon as the URL responds.
+                              </p>
+                              <div className="c-verify-box">
+                                <div>
+                                  <span>DNS TXT</span>
+                                  <code>
+                                    {dnsHost} → {dnsValue}
+                                  </code>
+                                  <button
+                                    type="button"
+                                    onClick={() => copyText(`${dnsHost} ${dnsValue}`, `${site._id}-dns`)}
+                                  >
+                                    {copied === `${site._id}-dns` ? "Copied" : "Copy record"}
+                                  </button>
+                                </div>
+                                <div>
+                                  <span>Or HTTP file</span>
+                                  <code>
+                                    {wellKnown}
+                                    {"\n"}
+                                    {dnsValue}
+                                  </code>
+                                  <button
+                                    type="button"
+                                    onClick={() => copyText(dnsValue, `${site._id}-file`)}
+                                  >
+                                    {copied === `${site._id}-file` ? "Copied" : "Copy file body"}
+                                  </button>
+                                </div>
+                              </div>
+                            </>
+                          )}
+                          <div className="c-card-actions">
+                            {!site.verifiedAt ? (
+                              <button
+                                type="button"
+                                className="c-btn"
+                                data-tone="accent"
+                                disabled={verifyingId === site._id}
+                                onClick={() => handleVerifySite(site._id)}
+                              >
+                                {verifyingId === site._id ? "Checking DNS + HTTPS…" : "Verify domain"}
+                              </button>
+                            ) : (
+                              <span className="c-pill" data-tone="accent">
+                                Ready for bait
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              className="c-btn"
+                              data-tone="danger"
+                              onClick={() => handleRemoveSite(site._id)}
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        </article>
+                      );
+                    })
+                  )}
+                </section>
+                <div className="c-side-col">
+                  <form className="c-card c-create" onSubmit={handleAddSite}>
+                    <div className="c-card-head">
+                      <div>
+                        <span className="c-kicker">Add a site</span>
+                        <h2>Prove domain ownership</h2>
+                      </div>
+                    </div>
+                    <label className="c-field-label" htmlFor="site-domain">
+                      Domain
+                    </label>
+                    <input
+                      id="site-domain"
+                      className="c-field"
+                      value={domainInput}
+                      onChange={(event) => setDomainInput(event.target.value)}
+                      placeholder="acme.com"
+                      autoComplete="off"
+                    />
+                    <p className="c-field-hint">
+                      No https:// and no path. You get a one-time token and two ways to prove control.
+                    </p>
+                    <button type="submit" className="c-btn c-btn-wide" data-tone="accent">
+                      Add site
+                    </button>
+                  </form>
+                  <section className="c-card">
+                    <span className="c-kicker">How verification works</span>
+                    <h2>DNS or a file. No dashboard access.</h2>
+                    <p className="c-muted c-small">
+                      Pyrite checks <code>_pyrite.&lt;domain&gt;</code> TXT through DNS-over-HTTPS and falls
+                      back to <code>https://&lt;domain&gt;/.well-known/pyrite-verify.txt</code>. A matching
+                      one-time token marks the domain verified for your Clerk user; another account cannot
+                      claim the same domain.
+                    </p>
+                  </section>
+                </div>
+              </div>
+            </>
+          ) : null}
+
           {view === "feed" ? (
             <>
               <div className="c-page-head">
@@ -771,7 +991,22 @@ export function Console({ billingReady }: { billingReady: boolean }) {
                   <p>Hosted traps are live the moment you create them. Bait them from your real site so agents find the decoy.</p>
                 </div>
               </div>
-              {traps.length === 0 || !selectedTrap ? (
+              {verifiedSites.length === 0 || !selectedSite ? (
+                <div className="c-card c-empty">
+                  <b>Verify the domain you are protecting first.</b>
+                  <p>
+                    Pyrite needs proof that you control the site where the bait goes. Add a TXT record at{" "}
+                    <code>_pyrite.yourdomain.com</code> or serve{" "}
+                    <code>https://yourdomain.com/.well-known/pyrite-verify.txt</code>. Once verified, the
+                    bait kit for that domain unlocks here.
+                  </p>
+                  <div className="c-card-actions">
+                    <button type="button" className="c-btn" data-tone="accent" onClick={() => setView("sites")}>
+                      Verify a site
+                    </button>
+                  </div>
+                </div>
+              ) : traps.length === 0 || !selectedTrap ? (
                 <div className="c-card c-empty">
                   <b>Create a trap first.</b>
                   <p>Once a decoy exists, this page hands you the bait snippets and test commands.</p>
@@ -801,11 +1036,41 @@ export function Console({ billingReady }: { billingReady: boolean }) {
                         </button>
                       ))}
                     </div>
-                    <div className="c-urlrow">
+                     <div className="c-urlrow">
                       <code>{selectedUrl}</code>
                       <button type="button" onClick={() => copyText(selectedUrl, `${selectedTrap._id}-deploy-url`)}>
                         {copied === `${selectedTrap._id}-deploy-url` ? "Copied" : "Copy"}
                       </button>
+                    </div>
+                    {verifiedSites.length > 1 ? (
+                      <div className="c-trap-picker">
+                        {verifiedSites.map((site) => (
+                          <button
+                            key={site._id}
+                            type="button"
+                            className="c-chip"
+                            data-current={site._id === selectedSite._id}
+                            onClick={() => setSelectedSiteId(site._id)}
+                          >
+                            {site.domain}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                    <div className="c-bind-row">
+                      <div>
+                        <span className="c-kicker">Bait goes on verified site</span>
+                        <b>{selectedSite.domain}</b>
+                      </div>
+                      {baitUnlocked ? (
+                        <span className="c-pill" data-tone="green">
+                          Bound
+                        </span>
+                      ) : (
+                        <button type="button" className="c-btn" data-tone="accent" onClick={handleBindSite}>
+                          Bind trap to {selectedSite.domain}
+                        </button>
+                      )}
                     </div>
                     <div className="c-card-actions">
                       <button
@@ -841,54 +1106,70 @@ export function Console({ billingReady }: { billingReady: boolean }) {
                     </p>
                   </section>
 
-                  <div className="c-deploy-head">
+                   <div className="c-deploy-head">
                     <span className="c-kicker">Implementation</span>
                     <h2>Get an agent to take the bait.</h2>
                     <p className="c-muted">
-                      A trap nobody links to is just a page. Drop one or more of these into your real site,
-                      sitemap, or edge config — they are harmless to visitors and search engines.
+                      You do not install Pyrite on your site. The decoy stays hosted on Pyrite&apos;s origin;
+                      you place one of these snippets on <b>{selectedSite.domain}</b> (ownership verified) so
+                      agents find it and follow the trail. Your real app, routes, and data stay untouched.
                     </p>
                   </div>
+                  {!baitUnlocked ? (
+                    <div className="c-banner" data-tone="info">
+                      <span>
+                        Bind this trap to {selectedSite.domain} to unlock copy-ready bait for that site.
+                      </span>
+                      <button type="button" className="c-btn" data-tone="accent" onClick={handleBindSite}>
+                        Bind now
+                      </button>
+                    </div>
+                  ) : null}
                   <div className="c-snippets">
                     <SnippetCard
                       title="1 · HTML bait"
-                      note="A hidden link for your layout, footer, or landing page. Agents that parse the DOM will find it."
+                      note={`A hidden link for your layout, footer, or landing page on ${selectedSite.domain}. DOM-reading agents will find it.`}
                       code={htmlBait}
                       copyKey="bait-html"
                       copied={copied}
                       onCopy={copyText}
+                      disabled={!baitUnlocked}
                     />
                     <SnippetCard
                       title="2 · robots.txt bait"
-                      note="Add one line to your real robots.txt. It points crawlers at the trap's fake sitemap."
+                      note={`Add one line to https://${selectedSite.domain}/robots.txt. It points crawlers at the trap's fake sitemap.`}
                       code={robotsBait}
                       copyKey="bait-robots"
                       copied={copied}
                       onCopy={copyText}
+                      disabled={!baitUnlocked}
                     />
                     <SnippetCard
                       title="3 · Response header bait"
-                      note="Add this to next.config.ts (or the equivalent header rule on your edge) so agents see a staging hint."
+                      note={`Add this header on ${selectedSite.domain} (next.config.ts or your edge) so agents see a staging hint.`}
                       code={headerBait}
                       copyKey="bait-header"
                       copied={copied}
                       onCopy={copyText}
+                      disabled={!baitUnlocked}
                     />
                     <SnippetCard
                       title="4 · Zero-code JS bait"
-                      note="One script tag injects the meta hint, HTML comment, and hidden link for JS-rendering agents."
+                      note={`Place this on ${selectedSite.domain}. It injects the meta hint, HTML comment, and hidden link for JS-rendering agents.`}
                       code={scriptBait}
                       copyKey="bait-script"
                       copied={copied}
                       onCopy={copyText}
+                      disabled={!baitUnlocked}
                     />
                     <SnippetCard
                       title="5 · Test like Artex"
-                      note="Hits the trap root, then the decoy report webhook. The second call fires the canary."
+                      note="Hits the hosted trap root, then the decoy report webhook. The second call fires the canary."
                       code={curlBait}
                       copyKey="bait-curl"
                       copied={copied}
                       onCopy={copyText}
+                      disabled={!baitUnlocked}
                     />
                   </div>
                   <section className="c-card c-selfhost">
@@ -1103,6 +1384,7 @@ function SnippetCard({
   copyKey,
   copied,
   onCopy,
+  disabled = false,
 }: {
   title: string;
   note: string;
@@ -1110,15 +1392,22 @@ function SnippetCard({
   copyKey: string;
   copied: string | null;
   onCopy: (value: string, key: string) => void;
+  disabled?: boolean;
 }) {
   return (
-    <section className="c-card c-snippet">
+    <section className="c-card c-snippet" data-locked={disabled}>
       <div className="c-snippet-head">
         <div>
           <h2>{title}</h2>
           <p>{note}</p>
         </div>
-        <button type="button" className="c-btn" data-tone="ghost" onClick={() => onCopy(code, copyKey)}>
+        <button
+          type="button"
+          className="c-btn"
+          data-tone="ghost"
+          disabled={disabled}
+          onClick={() => onCopy(code, copyKey)}
+        >
           {copied === copyKey ? "Copied" : "Copy"}
         </button>
       </div>

@@ -26,6 +26,17 @@ export const subscriptionStatusValidator = v.union(
 );
 
 export default defineSchema({
+  sites: defineTable({
+    ownerId: v.string(),
+    domain: v.string(),
+    verificationToken: v.string(),
+    verifiedAt: v.optional(v.number()),
+    verificationMethod: v.optional(v.string()),
+    lastVerifyAt: v.optional(v.number()),
+    createdAt: v.number(),
+  })
+    .index("by_owner", ["ownerId"])
+    .index("by_domain", ["domain"]),
   traps: defineTable({
     ownerId: v.string(),
     slug: v.string(),
@@ -33,6 +44,7 @@ export default defineSchema({
     kind: trapKindValidator,
     active: v.boolean(),
     canaryToken: v.string(),
+    siteId: v.optional(v.id("sites")),
     createdAt: v.number(),
     hitsCount: v.number(),
     canariesFired: v.number(),

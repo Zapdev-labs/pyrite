@@ -3,6 +3,7 @@ import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/s
 import type { Id } from "./_generated/dataModel";
 import { trapKindValidator } from "./schema";
 import { getOwnerPlan, PLAN_LIMITS } from "./lib/plans";
+import { randomString } from "./lib/random";
 
 async function requireOwner(ctx: QueryCtx | MutationCtx): Promise<string> {
   const identity = await ctx.auth.getUserIdentity();
@@ -92,11 +93,18 @@ export const create = mutation({
   args: {
     name: v.string(),
     kind: trapKindValidator,
+    siteId: v.optional(v.id("sites")),
   },
   handler: async (ctx, args) => {
     const ownerId = await requireOwner(ctx);
     const name = args.name.trim().slice(0, 48);
     if (name.length < 2) throw new Error("Give the trap a name of at least 2 characters");
+
+    if (args.siteId) {
+      const site = await ctx.db.get(args.siteId);
+      if (!site || site.ownerId !== ownerId) throw new Error("Site not found");
+      if (!site.verifiedAt) throw new Error("Verify the site before binding a trap to it.");
+    }
 
     const plan = await getOwnerPlan(ctx, ownerId);
     const limit = PLAN_LIMITS[plan].traps;
@@ -113,17 +121,17 @@ export const create = mutation({
     }
 
     const base = slugify(name);
-    let slug = `${base}-${Math.random().toString(36).slice(2, 6)}`;
-    for (let attempt = 0; attempt < 5; attempt += 1) {
+    let slug = `${base}-${randomString(8)}`;
+    for (let attempt = 0; attempt < 10; attempt += 1) {
       const taken = await ctx.db
         .query("traps")
         .withIndex("by_slug", (q) => q.eq("slug", slug))
         .unique();
       if (!taken) break;
-      slug = `${base}-${Math.random().toString(36).slice(2, 6)}`;
+      slug = `${base}-${randomString(8)}`;
     }
 
-    const canaryToken = `py_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    const canaryToken = `py_${randomString(24)}`;
     const id = await ctx.db.insert("traps", {
       ownerId,
       slug,
@@ -131,6 +139,7 @@ export const create = mutation({
       kind: args.kind,
       active: true,
       canaryToken,
+      siteId: args.siteId,
       createdAt: Date.now(),
       hitsCount: 0,
       canariesFired: 0,
@@ -138,6 +147,19 @@ export const create = mutation({
     });
 
     return { id, slug };
+  },
+});
+
+export const bindSite = mutation({
+  args: { id: v.id("traps"), siteId: v.id("sites") },
+  handler: async (ctx, args) => {
+    const ownerId = await requireOwner(ctx);
+    const trap = await ownedTrap(ctx, args.id, ownerId);
+    const site = await ctx.db.get(args.siteId);
+    if (!site || site.ownerId !== ownerId) throw new Error("Site not found");
+    if (!site.verifiedAt) throw new Error("Verify the site before binding a trap to it.");
+    await ctx.db.patch(trap._id, { siteId: site._id });
+    return { siteId: site._id };
   },
 });
 
