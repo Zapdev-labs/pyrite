@@ -5,15 +5,13 @@
  * Usage:
  *   STRIPE_SECRET_KEY=sk_test_... bun scripts/stripe-setup.ts
  */
-import Stripe from "stripe";
+import { getStripe } from "../lib/stripe";
 
-const secretKey = process.env.STRIPE_SECRET_KEY;
-if (!secretKey) {
-  console.error("Set STRIPE_SECRET_KEY to a Stripe secret key with write access to products.");
+const stripe = getStripe();
+if (!stripe) {
+  console.error("Set STRIPE_SECRET_KEY to a Stripe secret key (or CLI session token + STRIPE_ACCOUNT_ID).");
   process.exit(1);
 }
-
-const stripe = new Stripe(secretKey);
 
 const catalog = [
   {
