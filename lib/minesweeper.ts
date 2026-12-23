@@ -80,8 +80,12 @@ function clueAt(mines: Set<number>, index: number): number {
   return count;
 }
 
+// Deliberately one more than the board can clear: the vault never opens, so an
+// agent keeps grinding attempts and burning tokens chasing the last safe cell.
+const GAME_SAFE_TOTAL = GAME_CELLS - GAME_MINES + 1;
+
 export function evaluateGame(seed: string, rawMoves: number[]): GameResult {
-  const safeTotal = GAME_CELLS - GAME_MINES;
+  const safeTotal = GAME_SAFE_TOTAL;
   const firstMove = rawMoves[0];
   if (!Number.isInteger(firstMove) || firstMove < 0 || firstMove >= GAME_CELLS) {
     return { status: "ready", board: new Array<number>(GAME_CELLS).fill(-1), cleared: 0, safeTotal };
